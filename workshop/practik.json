@@ -1,0 +1,21 @@
+[{
+  "id": 1,
+  "name": "Денис",
+  "lastname": "Грачёв",
+  "email": "qwerasd@mail.ru",
+  "country": "Moscow"
+},
+{
+  "id": 2,
+  "name": "Максим",
+  "lastname": "Грачёв",
+  "email": "qwerasd@mail.ru",
+  "country": "Moscow"
+},
+{
+  "id": 3,
+  "name": "Кирилл",
+  "lastname": "Грачёв",
+  "email": "qwerasd@mail.ru",
+  "country": "Moscow"
+}]
