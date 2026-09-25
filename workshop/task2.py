@@ -65,7 +65,8 @@ class ReadValidCLS:
 
 if __name__ == "__main__":
     try:
-        path = Path(r"D:\Стажировка\praktika_1_ned\practik.json")
+        # // TODO: читать файл относительно ос, на линукс это не заработает 
+        path = Path(r"D:\Стажировка\praktika_1_ned\practik.json")  
         path_1 = Path(r"D:\Стажировка\praktika_1_ned\practick.csv")
         validator = ReadValidCLS(path_1)
         result = validator.read()
@@ -73,8 +74,11 @@ if __name__ == "__main__":
         print(result)
     except DataValidatorException as e:
         print(e)
+        # // TODO: использовать loggin (ERROR) вместо print 
     except FileNotFoundError as e:
         print(e)
+        # // TODO: использовать loggin (ERROR) вместо print 
 
 
 
+class ReadValidCLS:
