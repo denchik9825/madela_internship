@@ -27,10 +27,8 @@ class MyContextManager:
     def __exit__(self, exc_type, exc_val, exc_tb):
         end_time = datetime.datetime.now()
         time_diff = end_time - self.start_time
-        # // TODO: использовать loggin (INFO) вместо print 
         console_logger.info(f"Блок {self.name}, выполнился за {time_diff}сек")
         if exc_type is not None:
-            # // TODO: использовать loggin (ERROR) вместо print 
             console_logger.error(f"Во время операции произошла ошибка {exc_type.__name__}, значение {exc_val}")
             return False
         return True
@@ -38,7 +36,6 @@ class MyContextManager:
 with MyContextManager("Очень сложная операция") as context:
     total = sum(i for i in range(1, 101))
     console_logger.debug(total)
-    # // TODO: использовать loggin (DEBUG) вместо print 
 
 # try:
 #     with MyContextManager("Опасный код с делением на ноль"):
@@ -69,10 +66,8 @@ class MyIterator:
         self.a, self.b = self.b, self.a + self.b
         return current
     
-    
-# // TODO: использовать if __name__ == '__main__' для запуска
+
 if __name__ == '__main__':
     for i in MyIterator(100):
         console_logger.debug(i)
     
-# // TODO: прочитать про отсупы в питон коде и код стайл PEP8 (https://pythonworld.ru/osnovy/pep-8-rukovodstvo-po-napisaniyu-koda-na-python.html)
