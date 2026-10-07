@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Simple Gateway + Orders</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; background: #f7f7f8; }
+  h1 { font-size: 1.5rem; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px; border-bottom: 1px solid #eee; font-size: 14px; }
+  input, button { padding: 8px; margin: 4px 0; }
+  input { border: 1px solid #ccc; border-radius: 6px; width: 30%; }
+  button { background: #111; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  button:hover { opacity: 0.85; }
+  code { background: #eee; padding: 2px 6px; border-radius: 4px; }
+  #status { font-size: 13px; color: #555; }
+</style>
+</head>
+<body>
+  <h1>🚀 Simple API Gateway</h1>
+  <p id="status">checking health…</p>
+
+  <div class="card">
+    <h3>Create order → <code>POST /api/orders</code></h3>
+    <input id="customer" placeholder="customer (e.g. dave)" />
+    <input id="item" placeholder="item (e.g. book)" />
+    <input id="qty" type="number" value="1" min="1" style="width:80px" />
+    <button onclick="createOrder()">Create</button>
+  </div>
+
+  <div class="card">
+    <h3>Orders → <code>GET /api/orders</code> <button onclick="load()">↻ Reload</button></h3>
+    <table>
+      <thead><tr><th>ID</th><th>Customer</th><th>Item</th><th>Qty</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+<script>
+async function load() {
+  const res = await fetch('/api/orders');
+  const data = await res.json();
+  document.getElementById('rows').innerHTML = data.map(o =>
+    `<tr><td>${o.id}</td><td>${o.customer}</td><td>${o.item}</td><td>${o.qty}</td><td>${o.status}</td></tr>`
+  ).join('');
+}
+async function createOrder() {
+  const body = {
+    customer: document.getElementById('customer').value || 'guest',
+    item: document.getElementById('item').value || 'widget',
+    qty: parseInt(document.getElementById('qty').value || '1')
+  };
+  await fetch('/api/orders', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  load();
+}
+fetch('/health').then(r=>r.json()).then(h=>{
+  document.getElementById('status').textContent = 'health: ' + JSON.stringify(h);
+});
+load();
+</script>
+</body>
+</html>
