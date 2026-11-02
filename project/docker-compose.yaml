@@ -1,0 +1,337 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - catalog-net
+
+  redis_client:
+    image: redis:7-alpine
+    container_name: shop-redis
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - catalog-net
+
+  gateway:
+    build: ./gateway
+    container_name: gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - ORDERS_URL=http://orders:8001
+      - CATALOG_URL=http://catalog:8002
+      - INVENTORY_URL=http://inventory:8003
+      - PAYMENT_URL=http://payment:8004
+      - NOTIFICATION_URL=http://notification:8005
+    depends_on:
+      orders:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      inventory:
+        condition: service_healthy
+      payment:
+        condition: service_healthy
+#      - notification
+    volumes:
+      - ./gateway:/app
+    networks:
+      - catalog-net
+
+  orders-db:
+    image: postgres:15-alpine
+    container_name: orders-db
+    environment:
+      - POSTGRES_USER=order_user
+      - POSTGRES_PASSWORD=pass4321
+      - POSTGRES_DB=orders_production
+    volumes:
+      - orders_db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U order_user -d orders_production" ]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - catalog-net
+
+  orders-migrations:
+    build:
+      context: ./orders
+      dockerfile: Dockerfile
+    container_name: shop-orders-migrations
+    command: alembic upgrade head
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://order_user:pass4321@orders-db:5432/orders_production
+    depends_on:
+      orders-db:
+        condition: service_healthy
+    networks:
+      - catalog-net
+
+  orders:
+    build: ./orders
+    container_name: orders
+    ports:
+      - "8001:8001"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://order_user:pass4321@orders-db:5432/orders_production
+      - EXCHANGE_NAME=shop
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      orders-db:
+        condition: service_healthy
+      orders-migrations:
+        condition: service_completed_successfully
+    networks:
+      - catalog-net
+
+  catalog_db:
+    image: postgres:15-alpine
+    container_name: catalog_db
+    environment:
+      - POSTGRES_USER=catalog_user
+      - POSTGRES_PASSWORD=pass1234
+      - POSTGRES_DB=catalog_production
+    volumes:
+      - catalog_db_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog_user -d catalog_production"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - catalog-net
+
+  catalog-migrations:
+    build:
+      context: ./catalog
+      dockerfile: Dockerfile
+    container_name: shop-catalog-migrations
+    command: alembic upgrade head
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://catalog_user:pass1234@catalog_db:5432/catalog_production
+    depends_on:
+      catalog_db:
+        condition: service_healthy
+    networks:
+      - catalog-net
+
+  catalog:
+    build: ./catalog
+    container_name: shop-catalog
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://catalog_user:pass1234@catalog_db:5432/catalog_production
+      - REDIS_URL=redis://redis_client:6379/0
+      - REDIS_TTL=60
+      - EXCHANGE_NAME=shop
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    ports:
+      - "8002:8002"
+    depends_on:
+      catalog_db:
+        condition: service_healthy
+      redis_client:
+        condition: service_healthy
+      catalog-migrations:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - catalog-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    volumes:
+      - ./catalog:/catalog
+
+  inventory_db:
+    image: postgres:15-alpine
+    container_name: inventory_db
+    environment:
+      - POSTGRES_USER=inventory_user
+      - POSTGRES_PASSWORD=pass1234
+      - POSTGRES_DB=inventory_production
+    volumes:
+      - inventory_db_data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U inventory_user -d inventory_production" ]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - catalog-net
+
+  inventory-migrations:
+    build:
+      context: ./inventory
+      dockerfile: Dockerfile
+    container_name: shop-inventory-migrations
+    command: alembic upgrade head
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://inventory_user:pass1234@inventory_db:5432/inventory_production
+    depends_on:
+      inventory_db:
+        condition: service_healthy
+    networks:
+      - catalog-net
+
+  inventory:
+    build: ./inventory
+    container_name: inventory
+    environment:
+      DATABASE_URL: postgresql+asyncpg://inventory_user:pass1234@inventory_db:5432/inventory_production
+      REDIS_URL: redis://redis_client:6379/0
+      IDEMPOTENCY_TTL: 86400
+      IDEMPOTENCY_LOCK_TTL: 120
+      IDEMPOTENCY_PREFIX: "idem:inv:"
+      EXCHANGE_NAME: shop
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+    ports:
+      - "8003:8003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      inventory_db:
+        condition: service_healthy
+      redis_client:
+        condition: service_healthy
+      inventory-migrations:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - catalog-net
+  payment_db:
+    image: postgres:15-alpine
+    container_name: payment_db
+    environment:
+      - POSTGRES_USER=payment_user
+      - POSTGRES_PASSWORD=payment_password
+      - POSTGRES_DB=payment_production
+    volumes:
+      - payment_db_data:/var/lib/postgresql/data
+    ports:
+      - "5435:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U payment_user -d payment_production" ]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - catalog-net
+
+  payment-migrations:
+    build:
+      context: ./payment
+      dockerfile: Dockerfile
+    container_name: shop-payment-migrations
+    command: alembic upgrade head
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://payment_user:payment_password@payment_db:5432/payment_production
+    depends_on:
+      payment_db:
+        condition: service_healthy
+    networks:
+      - catalog-net
+
+  payment:
+    build: ./payment
+    container_name: payment
+    ports:
+      - "8004:8004"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://payment_user:payment_password@payment_db:5432/payment_production
+      - EXCHANGE_NAME=shop
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - PAYMENT_PROVIDER=sandbox
+      - PAYMENT_WEBHOOK_SECRET=dev-webhook-secret
+      - PAYMENT_GATEWAY_URL=https://api.stripe.com
+      - PAYMENT_GATEWAY_SECRET=
+      - PAYMENT_GATEWAY_TIMEOUT=10
+      - PAYMENT_RETRY_ATTEMPTS=3
+      - PAYMENT_SANDBOX_LIMIT=3000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8004/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      payment_db:
+        condition: service_healthy
+      payment-migrations:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - ./payment:/payment
+    networks:
+      - catalog-net
+#
+##  notifications_db:
+##    image: postgres:15-alpine
+##    container_name: notification_db
+##    environment:
+##      - POSTGRES_USER=notification_user
+##      - POSTGRES_PASSWORD=notification_password
+##      - POSTGRES_DB=notification_production
+##    volumes:
+##      - notification_db_data:/var/lib/postgresql/data
+##    ports:
+##      - "5436:5432"
+#
+#  notification:
+#    build: ./notification
+#    container_name: notification
+#    ports:
+#      - "8005:8005"
+#    healthcheck:
+#      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8005/health')" ]
+#      interval: 10s
+#      timeout: 5s
+#      retries: 3
+##    depends_on:
+##      - payment_db
+#
+##
+volumes:
+  catalog_db_data:
+  rabbitmq-data:
+  orders_db_data:
+  inventory_db_data:
+  payment_db_data:
+networks:
+  catalog-net:
+    driver: bridge
