@@ -1,4 +1,5 @@
 import logging
+import uuid
 from datetime import datetime
 from decimal import Decimal
 
@@ -25,7 +26,9 @@ def build_payment_event(payment: Payment) -> tuple[str, dict]:
         raise ValueError(f"cannot publish payment in status {payment.status!r}")
 
     payload = {
+        "user_id": str(payment.user_id),
         "order_id": payment.order_id,
+        "tg_chat_id": payment.tg_chat_id,
         "payment_id": str(payment.id),
         "status": payment.status,
         "provider": payment.provider,
@@ -60,6 +63,8 @@ async def publish_payment_event(payment: Payment) -> None:
 
 async def publish_rejected(
     order_id: int,
+    user_id: uuid.UUID|None,
+    tg_chat_id: str|None,
     reason: str,
     amount: Decimal | str | None = None,
     currency: str | None = None,
@@ -67,6 +72,8 @@ async def publish_rejected(
     """Ответ на payment.process, который не удалось даже начать."""
     payload = {
         "order_id": order_id,
+        "user_id": user_id,
+        "tg_chat_id": tg_chat_id,
         "payment_id": None,
         "status": "failed",
         "provider": None,

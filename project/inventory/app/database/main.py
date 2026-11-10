@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, Asyn
 class Base(DeclarativeBase):
     pass
 
-async_engine = create_async_engine(url=os.environ.get("DATABASE_URL"), echo=False)
+async_engine = create_async_engine(url=os.environ["DATABASE_URL"], echo=False)
 async_session = async_sessionmaker(async_engine, expire_on_commit=False, class_=AsyncSession)
 
 async def get_db():

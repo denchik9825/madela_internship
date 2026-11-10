@@ -28,6 +28,8 @@ async def create_order(
     response: Response,
     session: Annotated[AsyncSession, Depends(get_db)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=200)] = None,
+    user_id: Annotated[str | None, Header(alias="X-User-Id", max_length=200)] = None,
+    tg_chat_id: Annotated[str | None, Header(alias="X-Chat-Id", max_length=120)] = None,
 ):
     if not broker_is_ready():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Broker not ready")
@@ -35,6 +37,8 @@ async def create_order(
     key = (idempotency_key or "").strip() or None
 
     order = Order(
+        user_id= user_id,
+        tg_chat_id = tg_chat_id,
         customer= payload.customer,
         saga = [],
         idempotency_key = key,
@@ -44,7 +48,7 @@ async def create_order(
 
     try:
         await session.flush()
-        order.saga = order.saga + [f"1. order {order.id} created PENDING for {payload.customer} (transport=broker: publish order.created, idem={key or 'none'})"]
+        order.saga = order.saga + [f"1. order {order.id}, and user_id {order.user_id} created PENDING for {payload.customer} (transport=broker: publish order.created, idem={key or 'none'})"]
         await session.commit()
     except IntegrityError:
         # гонка/повтор: строку этого запроса откатываем, дальше решаем по ключу

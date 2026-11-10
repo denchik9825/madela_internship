@@ -59,6 +59,8 @@ class PaymentService:
             pg_insert(Payment)
             .values(
                 id=payment_id,
+                user_id = payload.user_id,
+                tg_chat_id = payload.tg_chat_id,
                 order_id=payload.order_id,
                 customer=payload.customer,
                 amount=payload.amount,
@@ -149,6 +151,8 @@ class PaymentService:
 
     async def _charge(self, payment: Payment, payload: PaymentCreate) -> None:
         request = ChargeRequest(
+            user_id= payment.user_id,
+            tg_chat_id= payment.tg_chat_id,
             payment_id=payment.id,
             amount=payment.amount,
             currency=payment.currency,

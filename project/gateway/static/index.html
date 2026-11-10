@@ -1,638 +1,674 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Управление заказами</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css" />
-    <style>
-      .qty-controls { display:flex; gap:.4rem; align-items:center }
-      .saga-step { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: .9rem }
-    </style>
-  </head>
-  <body>
-    <section class="section">
-      <div class="container">
-        <h1 class="title">Управление заказами</h1>
-        <div class="columns">
-          <div class="column is-two-thirds">
-            <div class="is-flex is-justify-content-space-between is-align-items-center">
-              <h2 class="subtitle mb-2">Каталог</h2>
-              <button class="button is-primary" onclick="openProductModal()">Создать товар</button>
-            </div>
-            <div id="catalog" class="box mt-3"></div>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Управление заказами</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css" />
+  <style>
+    .qty-controls { display:flex; gap:.4rem; align-items:center }
+    .saga-step { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: .9rem }
+  </style>
+</head>
+<body>
+  <section class="section">
+    <div class="container">
+      <div class="level mb-4">
+        <div class="level-left">
+          <h1 class="title">Управление заказами</h1>
+        </div>
+        <div class="level-right" id="authPanel"></div>
+      </div>
+
+      <div class="columns">
+        <div class="column is-two-thirds">
+          <div class="is-flex is-justify-content-space-between is-align-items-center">
+            <h2 class="subtitle mb-2">Каталог</h2>
+            <button class="button is-primary is-hidden" id="createProductBtn" onclick="openProductModal()">Создать товар</button>
           </div>
-          <div class="column">
-            <h2 class="subtitle">Корзина</h2>
-            <div id="cart" class="box"></div>
-            <div class="buttons mt-2">
-              <button class="button is-warning" onclick="clearCart()">Очистить корзину</button>
-            </div>
-            <div class="field">
-              <label class="label">Имя покупателя</label>
-              <div class="control">
-                <input class="input" type="text" id="customerName" placeholder="Введите имя покупателя" />
-              </div>
-            </div>
-            <button class="button is-success mt-2" onclick="submitOrder()">Оформить заказ</button>
-          </div>
+          <div id="catalog" class="box mt-3"></div>
         </div>
 
-        <div id="orderResult" class="box is-hidden"></div>
+        <div class="column">
+          <h2 class="subtitle">Корзина</h2>
+          <div id="cart" class="box"></div>
+          <div class="buttons mt-2">
+            <button class="button is-warning" onclick="clearCart()">Очистить корзину</button>
+          </div>
+          <div class="field">
+            <label class="label">Имя покупателя</label>
+            <div class="control">
+              <input class="input" type="text" id="customerName" placeholder="Введите имя покупателя" />
+            </div>
+          </div>
+          <div class="notification is-warning is-light is-hidden" id="orderAuthHint">
+            Чтобы оформить заказ, нужно войти в аккаунт.
+          </div>
+          <button class="button is-success mt-2" onclick="submitOrder()">Оформить заказ</button>
+        </div>
       </div>
-    </section>
 
-    <!-- Модалка товара (создание/изменение) -->
-    <div class="modal" id="productModal">
-      <div class="modal-background" onclick="closeProductModal()"></div>
-      <div class="modal-card">
-        <header class="modal-card-head">
-          <p class="modal-card-title" id="productModalTitle">Создать товар</p>
-          <button class="delete" aria-label="close" onclick="closeProductModal()"></button>
-        </header>
-        <section class="modal-card-body">
-          <input type="hidden" id="productId" />
-          <div class="field">
-            <label class="label">Название</label>
-            <div class="control"><input class="input" id="productName" type="text" placeholder="Название" /></div>
+      <div class="box">
+        <h2 class="subtitle">Найти заказ по ID</h2>
+        <div class="field has-addons">
+          <div class="control is-expanded">
+            <input class="input" id="orderSearchId" type="number" min="1" step="1"
+                   placeholder="Например, 1"
+                   onkeydown="if (event.key === 'Enter') findOrder()" />
           </div>
-          <div class="field">
-            <label class="label">Описание</label>
-            <div class="control"><textarea class="textarea" id="productDescription" placeholder="Описание"></textarea></div>
-          </div>
-          <div class="field is-grouped">
-            <div class="control is-expanded">
-              <label class="label">Цена (₽)</label>
-              <input class="input" id="productPrice" type="number" min="0" step="0.01" placeholder="0.00" />
-            </div>
-            <div class="control is-expanded">
-              <label class="label">Остаток (шт)</label>
-              <input class="input" id="productStock" type="number" min="0" step="1" placeholder="0" />
-            </div>
-          </div>
-          <div class="field">
-            <label class="label">Продавец</label>
-            <div class="control"><input class="input" id="productSeller" type="text" placeholder="Напр. ACME" /></div>
-          </div>
-        </section>
-        <footer class="modal-card-foot">
-          <button class="button is-success" onclick="saveProduct()">Сохранить</button>
-          <button class="button" onclick="closeProductModal()">Отмена</button>
-        </footer>
-      </div>
-    </div>
-
-    <script>
-      const api = {
-        productsList: '/api/products',
-        product: (id) => `/api/products/${id}`,
-        order: '/api/orders',
-        orderById: (id) => `/api/orders/${id}`,
-      };
-
-      const cart = new Map(); // productId -> {id,name,price,qty}
-
-      document.addEventListener('DOMContentLoaded', () => {
-        loadCatalog();
-        renderCart();
-      });
-
-      // ---------- Каталог ----------
-      async function loadCatalog(page = 1, size = 20) {
-        const box = document.getElementById('catalog');
-        box.innerHTML = '<progress class="progress is-small is-primary" max="100">Загрузка…</progress>';
-        try {
-          const r = await fetch(`${api.productsList}?page=${page}&size=${size}`);
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const data = await r.json();
-          box.innerHTML = '';
-          (data.products || []).forEach(p => box.appendChild(productCard(p)));
-          if ((data.products || []).length === 0) box.innerHTML = '<p>Каталог пуст.</p>';
-        } catch (e) {
-          box.innerHTML = `<p class=\"has-text-danger\">Не удалось загрузить каталог: ${e}</p>`;
-        }
-      }
-
-      function productCard(p) {
-        const el = document.createElement('div');
-        el.className = 'card my-3';
-        const price = (typeof p.price === 'number') ? p.price.toFixed(2) : p.price;
-        el.innerHTML = `
-          <header class=\"card-header\">
-            <p class=\"card-header-title\">${escapeHtml(p.name)} — ${price} ₽</p>
-          </header>
-          <div class=\"card-content\">
-            <div class=\"content\">
-              <p><strong>Описание:</strong> ${escapeHtml(p.description || '')}</p>
-              <p><strong>Остаток:</strong> ${p.stock ?? '-'}</p>
-              <p><strong>Продавец:</strong> ${escapeHtml(p.seller || '')}</p>
-              <div class=\"buttons mt-2\">
-                <button class=\"button is-link is-light is-small\" onclick=\"openProductModal(${p.id})\">Изменить</button>
-                <button class=\"button is-primary is-small\" onclick=\"addToCart(${p.id}, '${encodeURIComponent(p.name)}', ${Number(p.price) || 0})\">В корзину</button>
-              </div>
-            </div>
-          </div>`;
-        return el;
-      }
-
-      function escapeHtml(s) {
-        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
-      }
-
-      // ---------- Модалка товара ----------
-      async function openProductModal(id = null) {
-        const modal = document.getElementById('productModal');
-        document.getElementById('productId').value = id || '';
-        document.getElementById('productModalTitle').textContent = id ? 'Изменить товар' : 'Создать товар';
-        if (id) {
-          try {
-            const r = await fetch(api.product(id));
-            if (r.ok) {
-              const p = await r.json();
-              document.getElementById('productName').value = p.name || '';
-              document.getElementById('productDescription').value = p.description || '';
-              document.getElementById('productPrice').value = p.price || '';
-              document.getElementById('productStock').value = p.stock ?? '';
-              document.getElementById('productSeller').value = p.seller || '';
-            }
-          } catch {}
-        } else {
-          document.getElementById('productName').value = '';
-          document.getElementById('productDescription').value = '';
-          document.getElementById('productPrice').value = '';
-          document.getElementById('productStock').value = '';
-          document.getElementById('productSeller').value = '';
-        }
-        modal.classList.add('is-active');
-      }
-
-      function closeProductModal() {
-        document.getElementById('productModal').classList.remove('is-active');
-      }
-
-      async function saveProduct() {
-        const id = document.getElementById('productId').value.trim();
-        const body = {
-          name: document.getElementById('productName').value.trim(),
-          description: document.getElementById('productDescription').value.trim(),
-          price: Number(document.getElementById('productPrice').value || 0),
-          seller: document.getElementById('productSeller').value.trim() || 'ACME',
-          stock: Number(document.getElementById('productStock').value || 0),
-        };
-        try {
-          const r = await fetch(id ? api.product(id) : api.productsList, {
-            method: id ? 'PUT' : 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          });
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          closeProductModal();
-          await loadCatalog();
-        } catch (e) {
-          alert('Не удалось сохранить товар: ' + e);
-        }
-      }
-
-      // ---------- Корзина ----------
-      function addToCart(id, encodedName, price) {
-        const name = decodeURIComponent(encodedName);
-        const item = cart.get(id) || { id, name, price: Number(price) || 0, qty: 0 };
-        item.qty += 1;
-        cart.set(id, item);
-        renderCart();
-      }
-
-      function changeQty(id, delta) {
-        const item = cart.get(id);
-        if (!item) return;
-        item.qty += delta;
-        if (item.qty <= 0) cart.delete(id);
-        else cart.set(id, item);
-        renderCart();
-      }
-
-      function removeFromCart(id) {
-        cart.delete(id);
-        renderCart();
-      }
-
-      function clearCart() {
-        cart.clear();
-        renderCart();
-      }
-
-      function renderCart() {
-        const box = document.getElementById('cart');
-        const items = Array.from(cart.values());
-        if (items.length === 0) {
-          box.innerHTML = '<p>Корзина пуста.</p>';
-          return;
-        }
-        let total = 0;
-        const list = document.createElement('div');
-        items.forEach(it => {
-          total += (it.price || 0) * it.qty;
-          const row = document.createElement('div');
-          row.className = 'is-flex is-justify-content-space-between is-align-items-center mb-2';
-          const price = isFinite(it.price) ? it.price.toFixed(2) : it.price;
-          row.innerHTML = `
-            <div><strong>${escapeHtml(it.name)}</strong> — ${price} ₽</div>
-            <div class=\"qty-controls\">
-              <button class=\"button is-small\" onclick=\"changeQty(${it.id}, -1)\">−</button>
-              <span>${it.qty}</span>
-              <button class=\"button is-small\" onclick=\"changeQty(${it.id}, 1)\">+</button>
-              <button class=\"button is-small is-danger\" onclick=\"removeFromCart(${it.id})\">Удалить</button>
-            </div>`;
-          list.appendChild(row);
-        });
-        const footer = document.createElement('div');
-        footer.className = 'mt-2 has-text-weight-bold';
-        footer.textContent = `Итого: ${total.toFixed(2)} ₽`;
-        box.innerHTML = '';
-        box.appendChild(list);
-        box.appendChild(footer);
-      }
-
-      // ---------- Заказ / сага ----------
-      async function submitOrder() {
-        const customer = document.getElementById('customerName').value.trim();
-        if (!customer) return alert('Введите имя покупателя');
-        const items = Array.from(cart.values()).map(it => ({ product_id: it.id, qty: it.qty }));
-        if (items.length === 0) return alert('Корзина пуста');
-
-        const idem = `ui:${Date.now()}`;
-        try {
-          const r = await fetch(api.order, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idem },
-            body: JSON.stringify({ customer, items }),
-          });
-          const text = await r.text();
-          if (!r.ok) throw new Error(`HTTP ${r.status}: ${text}`);
-          const order = JSON.parse(text);
-          showOrderResult(order, idem);
-          clearCart();
-        } catch (e) {
-          showError(`Не удалось оформить заказ: ${e}`);
-        }
-      }
-
-      async function refreshOrder(id) {
-        try {
-          const r = await fetch(api.orderById(id));
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const order = await r.json();
-          showOrderResult(order);
-        } catch (e) {
-          showError('Не удалось получить заказ #' + id + ': ' + e);
-        }
-      }
-
-      function showOrderResult(order, idem) {
-        const box = document.getElementById('orderResult');
-        box.classList.remove('is-hidden');
-        const saga = (order.saga || []).map(s => `<li class=\"saga-step\">${escapeHtml(s)}</li>`).join('');
-        box.innerHTML = `
-          <h2 class=\"subtitle\">Заказ #${order.id} — статус: <strong>${escapeHtml(order.status)}</strong></h2>
-          <p>Покупатель: <strong>${escapeHtml(order.customer || '')}</strong></p>
-          <p>Сумма: <strong>${escapeHtml(String(order.total || ''))} ${escapeHtml(order.currency || '')}</strong></p>
-          <p>Оплата: ${escapeHtml(order.payment_status || 'none')}
-             ${order.provider_payment_id ? `(ID провайдера: ${escapeHtml(order.provider_payment_id)})` : ''}
-          </p>
-          ${idem ? `<p>Idempotency-Key: <code>${idem}</code></p>` : ''}
-          <div class=\"mt-3\">
-            <p class=\"has-text-weight-semibold\">Сага:</p>
-            <ul class=\"mt-2\">${saga || '<li class=\"saga-step\">(пусто)</li>'}</ul>
-          </div>
-          <div class=\"buttons mt-3\">
-            <button class=\"button is-light\" onclick=\"refreshOrder(${order.id})\">Обновить</button>
-          </div>`;
-      }
-
-      function showError(msg) {
-        const box = document.getElementById('orderResult');
-        box.classList.remove('is-hidden');
-        box.innerHTML = `<p class=\"has-text-danger\">${escapeHtml(msg)}</p>`;
-      }
-    </script>
-  </body>
-</html>
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Управление заказами</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css" />
-    <style>
-      .qty-controls { display:flex; gap:.4rem; align-items:center }
-      .saga-step { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: .9rem }
-    </style>
-  </head>
-  <body>
-    <section class="section">
-      <div class="container">
-        <h1 class="title">Управление заказами</h1>
-        <div class="columns">
-          <div class="column is-two-thirds">
-            <div class="is-flex is-justify-content-space-between is-align-items-center">
-              <h2 class="subtitle mb-2">Каталог</h2>
-              <button class="button is-primary" onclick="openProductModal()">Создать товар</button>
-            </div>
-            <div id="catalog" class="box mt-3"></div>
-          </div>
-          <div class="column">
-            <h2 class="subtitle">Корзина</h2>
-            <div id="cart" class="box"></div>
-            <div class="buttons mt-2">
-              <button class="button is-warning" onclick="clearCart()">Очистить корзину</button>
-            </div>
-            <div class="field">
-              <label class="label">Имя покупателя</label>
-              <div class="control">
-                <input class="input" type="text" id="customerName" placeholder="Введите имя покупателя" />
-              </div>
-            </div>
-            <button class="button is-success mt-2" onclick="submitOrder()">Оформить заказ</button>
+          <div class="control">
+            <button class="button is-link" onclick="findOrder()">Получить заказ</button>
           </div>
         </div>
-
-        <div id="orderResult" class="box is-hidden"></div>
+        <p class="help">Нужен вход в аккаунт — заказ запрашивается с access-токеном.</p>
       </div>
-    </section>
 
-    <!-- Модалка товара (создание/изменение) -->
-    <div class="modal" id="productModal">
-      <div class="modal-background" onclick="closeProductModal()"></div>
-      <div class="modal-card">
-        <header class="modal-card-head">
-          <p class="modal-card-title" id="productModalTitle">Создать товар</p>
-          <button class="delete" aria-label="close" onclick="closeProductModal()"></button>
-        </header>
-        <section class="modal-card-body">
-          <input type="hidden" id="productId" />
-          <div class="field">
-            <label class="label">Название</label>
-            <div class="control"><input class="input" id="productName" type="text" placeholder="Название" /></div>
-          </div>
-          <div class="field">
-            <label class="label">Описание</label>
-            <div class="control"><textarea class="textarea" id="productDescription" placeholder="Описание"></textarea></div>
-          </div>
-          <div class="field is-grouped">
-            <div class="control is-expanded">
-              <label class="label">Цена (₽)</label>
-              <input class="input" id="productPrice" type="number" min="0" step="0.01" placeholder="0.00" />
-            </div>
-            <div class="control is-expanded">
-              <label class="label">Остаток (шт)</label>
-              <input class="input" id="productStock" type="number" min="0" step="1" placeholder="0" />
-            </div>
-          </div>
-          <div class="field">
-            <label class="label">Продавец</label>
-            <div class="control"><input class="input" id="productSeller" type="text" placeholder="Напр. ACME" /></div>
-          </div>
-        </section>
-        <footer class="modal-card-foot">
-          <button class="button is-success" onclick="saveProduct()">Сохранить</button>
-          <button class="button" onclick="closeProductModal()">Отмена</button>
-        </footer>
-      </div>
+      <div id="orderResult" class="box is-hidden"></div>
     </div>
+  </section>
 
-    <script>
-      const api = {
-        productsList: '/api/products',
-        product: (id) => `/api/products/${id}`,
-        order: '/api/orders',
-        orderById: (id) => `/api/orders/${id}`,
+  <!-- Модалка входа -->
+  <div class="modal" id="loginModal">
+    <div class="modal-background" onclick="closeModal('loginModal')"></div>
+    <div class="modal-card">
+      <header class="modal-card-head">
+        <p class="modal-card-title">Вход</p>
+        <button class="delete" aria-label="close" onclick="closeModal('loginModal')"></button>
+      </header>
+      <section class="modal-card-body">
+        <form onsubmit="event.preventDefault(); login()">
+          <div class="field">
+            <label class="label">Логин</label>
+            <div class="control"><input class="input" id="loginUsername" type="text" autocomplete="username" required /></div>
+          </div>
+          <div class="field">
+            <label class="label">Пароль</label>
+            <div class="control"><input class="input" id="loginPassword" type="password" autocomplete="current-password" required /></div>
+          </div>
+          <p class="help is-danger is-hidden" id="loginError"></p>
+          <button class="button is-success mt-2" type="submit">Войти</button>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <!-- Модалка регистрации -->
+  <div class="modal" id="registerModal">
+    <div class="modal-background" onclick="closeModal('registerModal')"></div>
+    <div class="modal-card">
+      <header class="modal-card-head">
+        <p class="modal-card-title">Регистрация</p>
+        <button class="delete" aria-label="close" onclick="closeModal('registerModal')"></button>
+      </header>
+      <section class="modal-card-body">
+        <form onsubmit="event.preventDefault(); register()">
+          <div class="field">
+            <label class="label">Логин</label>
+            <div class="control"><input class="input" id="registerUsername" type="text" minlength="8" maxlength="64" autocomplete="username" required /></div>
+            <p class="help">От 8 до 64 символов</p>
+          </div>
+          <div class="field">
+            <label class="label">Пароль</label>
+            <div class="control"><input class="input" id="registerPassword" type="password" minlength="8" maxlength="64" autocomplete="new-password" required /></div>
+          </div>
+          <div class="field">
+            <label class="label">Telegram chat id <span class="has-text-grey-light">(необязательно)</span></label>
+            <div class="control"><input class="input" id="registerChatId" type="text" pattern="-?[0-9]+" placeholder="Напр. 1988637158" /></div>
+            <p class="help">Только цифры, для групп может начинаться с минуса</p>
+          </div>
+          <div class="field">
+            <label class="checkbox">
+              <input type="checkbox" id="registerIsAdmin" />
+              Зарегистрироваться как администратор
+            </label>
+            <p class="help">Администратор может создавать и изменять товары, делать возвраты</p>
+          </div>
+          <p class="help is-danger is-hidden" id="registerError"></p>
+          <button class="button is-link mt-2" type="submit">Зарегистрироваться</button>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <!-- Модалка товара (создание/изменение, только admin) -->
+  <div class="modal" id="productModal">
+    <div class="modal-background" onclick="closeModal('productModal')"></div>
+    <div class="modal-card">
+      <header class="modal-card-head">
+        <p class="modal-card-title" id="productModalTitle">Создать товар</p>
+        <button class="delete" aria-label="close" onclick="closeModal('productModal')"></button>
+      </header>
+      <section class="modal-card-body">
+        <input type="hidden" id="productId" />
+        <div class="field">
+          <label class="label">Название</label>
+          <div class="control"><input class="input" id="productName" type="text" placeholder="Название" /></div>
+        </div>
+        <div class="field">
+          <label class="label">Описание</label>
+          <div class="control"><textarea class="textarea" id="productDescription" placeholder="Описание"></textarea></div>
+        </div>
+        <div class="field is-grouped">
+          <div class="control is-expanded">
+            <label class="label">Цена (₽)</label>
+            <input class="input" id="productPrice" type="number" min="0" step="0.01" placeholder="0.00" />
+          </div>
+          <div class="control is-expanded">
+            <label class="label">Остаток (шт)</label>
+            <input class="input" id="productStock" type="number" min="0" step="1" placeholder="0" />
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">Продавец</label>
+          <div class="control"><input class="input" id="productSeller" type="text" placeholder="Напр. ACME" /></div>
+        </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button class="button is-success" onclick="saveProduct()">Сохранить</button>
+        <button class="button" onclick="closeModal('productModal')">Отмена</button>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    const api = {
+      productsList: '/api/products',
+      product: (id) => `/api/products/${id}`,
+      order: '/api/orders',
+      orderById: (id) => `/api/orders/${id}`,
+      payment: (id) => `/api/payments/${id}`,
+      refund: (id) => `/api/payments/${id}/refund`,
+      login: '/api/auth/login',
+      register: '/api/auth/register',
+      logout: '/api/auth/logout',
+      refresh: '/api/auth/refresh',
+    };
+
+    const TOKEN_KEY = 'shop.access_token';
+    const USER_KEY = 'shop.user';
+
+    const cart = new Map(); // productId -> {id, name, price, qty}
+
+    function safeParse(value) {
+      try { return value ? JSON.parse(value) : null; } catch { return null; }
+    }
+
+    const auth = {
+      token: localStorage.getItem(TOKEN_KEY) || null,
+      user: safeParse(localStorage.getItem(USER_KEY)),
+      get isAdmin() { return this.user && this.user.role === 'admin'; },
+      set(data) {
+        this.token = data.access_token;
+        this.user = data.user || null;
+        localStorage.setItem(TOKEN_KEY, this.token);
+        localStorage.setItem(USER_KEY, JSON.stringify(this.user));
+      },
+      clear() {
+        this.token = null;
+        this.user = null;
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
+      },
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+      renderAuth();
+      renderCart();
+      loadCatalog();
+    });
+
+    // ---------- Авторизация ----------
+    function renderAuth() {
+      const panel = document.getElementById('authPanel');
+      const createBtn = document.getElementById('createProductBtn');
+      const hint = document.getElementById('orderAuthHint');
+
+      if (auth.token && auth.user) {
+        panel.innerHTML = `
+          <span class="tag is-success is-light mr-2">
+            ${escapeHtml(auth.user.username || 'user')} · ${escapeHtml(auth.user.role || 'user')}
+          </span>
+          <button class="button is-small" onclick="logout()">Выйти</button>`;
+      } else {
+        panel.innerHTML = `
+          <button class="button is-light is-small mr-2" onclick="openModal('loginModal')">Войти</button>
+          <button class="button is-link is-small" onclick="openModal('registerModal')">Регистрация</button>`;
+      }
+
+      createBtn.classList.toggle('is-hidden', !auth.isAdmin);
+      hint.classList.toggle('is-hidden', !!auth.token);
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.add('is-active');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('is-active');
+    }
+
+    function showAuthError(id, message) {
+      const el = document.getElementById(id);
+      el.textContent = message;
+      el.classList.remove('is-hidden');
+    }
+
+    function hideAuthError(id) {
+      document.getElementById(id).classList.add('is-hidden');
+    }
+
+    async function login() {
+      hideAuthError('loginError');
+      const username = document.getElementById('loginUsername').value.trim();
+      const password = document.getElementById('loginPassword').value;
+
+      try {
+        const r = await fetch(api.login, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(detailOf(data, r.status));
+
+        auth.set(data);
+        closeModal('loginModal');
+        document.getElementById('loginPassword').value = '';
+        renderAuth();
+        await loadCatalog();
+      } catch (e) {
+        showAuthError('loginError', 'Не удалось войти: ' + e.message);
+      }
+    }
+
+    async function register() {
+      hideAuthError('registerError');
+      const username = document.getElementById('registerUsername').value.trim();
+      const password = document.getElementById('registerPassword').value;
+      const tgChatId = document.getElementById('registerChatId').value.trim();
+      const isAdmin = document.getElementById('registerIsAdmin').checked;
+
+      const body = { username, password, role: isAdmin ? 'admin' : 'user' };
+      if (tgChatId) body.tg_chat_id = tgChatId;
+
+      try {
+        const r = await fetch(api.register, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(detailOf(data, r.status));
+
+        auth.set(data);
+        closeModal('registerModal');
+        document.getElementById('registerPassword').value = '';
+        document.getElementById('registerIsAdmin').checked = false;
+        renderAuth();
+        await loadCatalog();
+      } catch (e) {
+        showAuthError('registerError', 'Не удалось зарегистрироваться: ' + e.message);
+      }
+    }
+
+    async function logout() {
+      try { await fetch(api.logout, { method: 'POST' }); } catch { /* cookie мог уже истечь */ }
+      logoutLocal();
+    }
+
+    function logoutLocal() {
+      auth.clear();
+      renderAuth();
+      loadCatalog();
+    }
+
+    async function tryRefresh() {
+      try {
+        const r = await fetch(api.refresh, { method: 'POST' });
+        if (!r.ok) return false;
+        const data = await r.json();
+        if (!data.access_token) return false;
+        auth.set(data);
+        renderAuth();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    async function authFetch(url, options = {}) {
+      const opts = { ...options, headers: { ...(options.headers || {}) } };
+      if (auth.token) opts.headers['Authorization'] = `Bearer ${auth.token}`;
+
+      let r = await fetch(url, opts);
+
+      if (r.status === 401 && auth.token) {
+        if (await tryRefresh()) {
+          opts.headers['Authorization'] = `Bearer ${auth.token}`;
+          r = await fetch(url, opts);
+        } else {
+          logoutLocal();
+        }
+      }
+      return r;
+    }
+
+    function detailOf(data, status) {
+      if (!data) return `HTTP ${status}`;
+      if (typeof data.detail === 'string') return data.detail;
+      if (data.detail) return JSON.stringify(data.detail);
+      return `HTTP ${status}`;
+    }
+
+    // ---------- Каталог ----------
+    async function loadCatalog(page = 1, size = 20) {
+      const box = document.getElementById('catalog');
+      box.innerHTML = '<progress class="progress is-small is-primary" max="100">Загрузка…</progress>';
+      try {
+        const r = await fetch(`${api.productsList}?page=${page}&size=${size}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const data = await r.json();
+        box.innerHTML = '';
+        (data.products || []).forEach(p => box.appendChild(productCard(p)));
+        if ((data.products || []).length === 0) box.innerHTML = '<p>Каталог пуст.</p>';
+      } catch (e) {
+        box.innerHTML = `<p class="has-text-danger">Не удалось загрузить каталог: ${escapeHtml(e.message || e)}</p>`;
+      }
+    }
+
+    function productCard(p) {
+      const el = document.createElement('div');
+      el.className = 'card my-3';
+      const price = (typeof p.price === 'number') ? p.price.toFixed(2) : p.price;
+      const editButton = auth.isAdmin
+        ? `<button class="button is-link is-light is-small" onclick="openProductModal(${p.id})">Изменить</button>`
+        : '';
+      el.innerHTML = `
+        <header class="card-header">
+          <p class="card-header-title">${escapeHtml(p.name)} — ${price} ₽</p>
+        </header>
+        <div class="card-content">
+          <div class="content">
+            <p><strong>Описание:</strong> ${escapeHtml(p.description || '')}</p>
+            <p><strong>Остаток:</strong> ${p.stock ?? '-'}</p>
+            <p><strong>Продавец:</strong> ${escapeHtml(p.seller || '')}</p>
+            <div class="buttons mt-2">
+              ${editButton}
+              <button class="button is-primary is-small" onclick="addToCart(${p.id}, '${encodeURIComponent(p.name)}', ${Number(p.price) || 0})">В корзину</button>
+            </div>
+          </div>
+        </div>`;
+      return el;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // ---------- Модалка товара ----------
+    async function openProductModal(id = null) {
+      if (!auth.isAdmin) {
+        return showError('Изменять каталог может только администратор');
+      }
+
+      document.getElementById('productId').value = id || '';
+      document.getElementById('productModalTitle').textContent = id ? 'Изменить товар' : 'Создать товар';
+
+      if (id) {
+        try {
+          const r = await fetch(api.product(id));
+          if (r.ok) {
+            const p = await r.json();
+            document.getElementById('productName').value = p.name || '';
+            document.getElementById('productDescription').value = p.description || '';
+            document.getElementById('productPrice').value = p.price || '';
+            document.getElementById('productStock').value = p.stock ?? '';
+            document.getElementById('productSeller').value = p.seller || '';
+          }
+        } catch { /* форма останется пустой */ }
+      } else {
+        ['productName', 'productDescription', 'productPrice', 'productStock', 'productSeller']
+          .forEach(field => { document.getElementById(field).value = ''; });
+      }
+      openModal('productModal');
+    }
+
+    async function saveProduct() {
+      const id = document.getElementById('productId').value.trim();
+      const body = {
+        name: document.getElementById('productName').value.trim(),
+        description: document.getElementById('productDescription').value.trim(),
+        price: Number(document.getElementById('productPrice').value || 0),
+        seller: document.getElementById('productSeller').value.trim() || 'ACME',
+        stock: Number(document.getElementById('productStock').value || 0),
       };
 
-      const cart = new Map(); // productId -> {id,name,price,qty}
+      try {
+        const r = await authFetch(id ? api.product(id) : api.productsList, {
+          method: id ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!r.ok) {
+          const data = await r.json().catch(() => ({}));
+          throw new Error(detailOf(data, r.status));
+        }
+        closeModal('productModal');
+        await loadCatalog();
+      } catch (e) {
+        alert('Не удалось сохранить товар: ' + e.message);
+      }
+    }
 
-      document.addEventListener('DOMContentLoaded', () => {
-        loadCatalog();
-        renderCart();
+    // ---------- Корзина ----------
+    function addToCart(id, encodedName, price) {
+      const name = decodeURIComponent(encodedName);
+      const item = cart.get(id) || { id, name, price: Number(price) || 0, qty: 0 };
+      item.qty += 1;
+      cart.set(id, item);
+      renderCart();
+    }
+
+    function changeQty(id, delta) {
+      const item = cart.get(id);
+      if (!item) return;
+      item.qty += delta;
+      if (item.qty <= 0) cart.delete(id);
+      else cart.set(id, item);
+      renderCart();
+    }
+
+    function removeFromCart(id) {
+      cart.delete(id);
+      renderCart();
+    }
+
+    function clearCart() {
+      cart.clear();
+      renderCart();
+    }
+
+    function renderCart() {
+      const box = document.getElementById('cart');
+      const items = Array.from(cart.values());
+      if (items.length === 0) {
+        box.innerHTML = '<p>Корзина пуста.</p>';
+        return;
+      }
+
+      let total = 0;
+      const list = document.createElement('div');
+      items.forEach(it => {
+        total += (it.price || 0) * it.qty;
+        const row = document.createElement('div');
+        row.className = 'is-flex is-justify-content-space-between is-align-items-center mb-2';
+        const price = isFinite(it.price) ? it.price.toFixed(2) : it.price;
+        row.innerHTML = `
+          <div><strong>${escapeHtml(it.name)}</strong> — ${price} ₽</div>
+          <div class="qty-controls">
+            <button class="button is-small" onclick="changeQty(${it.id}, -1)">−</button>
+            <span>${it.qty}</span>
+            <button class="button is-small" onclick="changeQty(${it.id}, 1)">+</button>
+            <button class="button is-small is-danger" onclick="removeFromCart(${it.id})">Удалить</button>
+          </div>`;
+        list.appendChild(row);
       });
 
-      // ---------- Каталог ----------
-      async function loadCatalog(page = 1, size = 20) {
-        const box = document.getElementById('catalog');
-        box.innerHTML = '<progress class="progress is-small is-primary" max="100">Загрузка…</progress>';
-        try {
-          const r = await fetch(`${api.productsList}?page=${page}&size=${size}`);
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const data = await r.json();
-          box.innerHTML = '';
-          (data.products || []).forEach(p => box.appendChild(productCard(p)));
-          if ((data.products || []).length === 0) box.innerHTML = '<p>Каталог пуст.</p>';
-        } catch (e) {
-          box.innerHTML = `<p class="has-text-danger">Не удалось загрузить каталог: ${e}</p>`;
-        }
+      const footer = document.createElement('div');
+      footer.className = 'mt-2 has-text-weight-bold';
+      footer.textContent = `Итого: ${total.toFixed(2)} ₽`;
+
+      box.innerHTML = '';
+      box.appendChild(list);
+      box.appendChild(footer);
+    }
+
+    // ---------- Заказ / сага ----------
+    async function submitOrder() {
+      if (!auth.token) {
+        openModal('loginModal');
+        return showError('Чтобы оформить заказ, нужно войти в аккаунт');
       }
 
-      function productCard(p) {
-        const el = document.createElement('div');
-        el.className = 'card my-3';
-        const price = (typeof p.price === 'number') ? p.price.toFixed(2) : p.price;
-        el.innerHTML = `
-          <header class="card-header">
-            <p class="card-header-title">${escapeHtml(p.name)} — ${price} ₽</p>
-          </header>
-          <div class="card-content">
-            <div class="content">
-              <p><strong>Описание:</strong> ${escapeHtml(p.description || '')}</p>
-              <p><strong>Остаток:</strong> ${p.stock ?? '-'}</p>
-              <p><strong>Продавец:</strong> ${escapeHtml(p.seller || '')}</p>
-              <div class="buttons mt-2">
-                <button class="button is-link is-light is-small" onclick="openProductModal(${p.id})">Изменить</button>
-                <button class="button is-primary is-small" onclick="addToCart(${p.id}, '${encodeURIComponent(p.name)}', ${Number(p.price) || 0})">В корзину</button>
-              </div>
-            </div>
-          </div>`;
-        return el;
-      }
+      const customer = document.getElementById('customerName').value.trim();
+      if (!customer) return alert('Введите имя покупателя');
 
-      function escapeHtml(s) {
-        return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
-      }
+      const items = Array.from(cart.values()).map(it => ({ product_id: it.id, qty: it.qty }));
+      if (items.length === 0) return alert('Корзина пуста');
 
-      // ---------- Модалка товара ----------
-      async function openProductModal(id = null) {
-        const modal = document.getElementById('productModal');
-        document.getElementById('productId').value = id || '';
-        document.getElementById('productModalTitle').textContent = id ? 'Изменить товар' : 'Создать товар';
-        if (id) {
-          try {
-            const r = await fetch(api.product(id));
-            if (r.ok) {
-              const p = await r.json();
-              document.getElementById('productName').value = p.name || '';
-              document.getElementById('productDescription').value = p.description || '';
-              document.getElementById('productPrice').value = p.price || '';
-              document.getElementById('productStock').value = p.stock ?? '';
-              document.getElementById('productSeller').value = p.seller || '';
-            }
-          } catch {}
-        } else {
-          document.getElementById('productName').value = '';
-          document.getElementById('productDescription').value = '';
-          document.getElementById('productPrice').value = '';
-          document.getElementById('productStock').value = '';
-          document.getElementById('productSeller').value = '';
-        }
-        modal.classList.add('is-active');
-      }
-
-      function closeProductModal() {
-        document.getElementById('productModal').classList.remove('is-active');
-      }
-
-      async function saveProduct() {
-        const id = document.getElementById('productId').value.trim();
-        const body = {
-          name: document.getElementById('productName').value.trim(),
-          description: document.getElementById('productDescription').value.trim(),
-          price: Number(document.getElementById('productPrice').value || 0),
-          seller: document.getElementById('productSeller').value.trim() || 'ACME',
-          stock: Number(document.getElementById('productStock').value || 0),
-        };
-        try {
-          const r = await fetch(id ? api.product(id) : api.productsList, {
-            method: id ? 'PUT' : 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          });
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          closeProductModal();
-          await loadCatalog();
-        } catch (e) {
-          alert('Не удалось сохранить товар: ' + e);
-        }
-      }
-
-      // ---------- Корзина ----------
-      function addToCart(id, encodedName, price) {
-        const name = decodeURIComponent(encodedName);
-        const item = cart.get(id) || { id, name, price: Number(price) || 0, qty: 0 };
-        item.qty += 1;
-        cart.set(id, item);
-        renderCart();
-      }
-
-      function changeQty(id, delta) {
-        const item = cart.get(id);
-        if (!item) return;
-        item.qty += delta;
-        if (item.qty <= 0) cart.delete(id);
-        else cart.set(id, item);
-        renderCart();
-      }
-
-      function removeFromCart(id) {
-        cart.delete(id);
-        renderCart();
-      }
-
-      function clearCart() {
-        cart.clear();
-        renderCart();
-      }
-
-      function renderCart() {
-        const box = document.getElementById('cart');
-        const items = Array.from(cart.values());
-        if (items.length === 0) {
-          box.innerHTML = '<p>Корзина пуста.</p>';
-          return;
-        }
-        let total = 0;
-        const list = document.createElement('div');
-        items.forEach(it => {
-          total += (it.price || 0) * it.qty;
-          const row = document.createElement('div');
-          row.className = 'is-flex is-justify-content-space-between is-align-items-center mb-2';
-          const price = isFinite(it.price) ? it.price.toFixed(2) : it.price;
-          row.innerHTML = `
-            <div><strong>${escapeHtml(it.name)}</strong> — ${price} ₽</div>
-            <div class="qty-controls">
-              <button class="button is-small" onclick="changeQty(${it.id}, -1)">−</button>
-              <span>${it.qty}</span>
-              <button class="button is-small" onclick="changeQty(${it.id}, 1)">+</button>
-              <button class="button is-small is-danger" onclick="removeFromCart(${it.id})">Удалить</button>
-            </div>`;
-          list.appendChild(row);
+      const idem = `ui:${Date.now()}`;
+      try {
+        const r = await authFetch(api.order, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idem },
+          body: JSON.stringify({ customer, items }),
         });
-        const footer = document.createElement('div');
-        footer.className = 'mt-2 has-text-weight-bold';
-        footer.textContent = `Итого: ${total.toFixed(2)} ₽`;
-        box.innerHTML = '';
-        box.appendChild(list);
-        box.appendChild(footer);
+        const text = await r.text();
+        if (!r.ok) throw new Error(`HTTP ${r.status}: ${text}`);
+
+        const order = JSON.parse(text);
+        showOrderResult(order, idem);
+        clearCart();
+      } catch (e) {
+        showError(`Не удалось оформить заказ: ${e.message}`);
+      }
+    }
+
+    async function findOrder() {
+      if (!auth.token) {
+        openModal('loginModal');
+        return showError('Чтобы получить заказ, нужно войти в аккаунт');
       }
 
-      // ---------- Заказ / сага ----------
-      async function submitOrder() {
-        const customer = document.getElementById('customerName').value.trim();
-        if (!customer) return alert('Введите имя покупателя');
-        const items = Array.from(cart.values()).map(it => ({ product_id: it.id, qty: it.qty }));
-        if (items.length === 0) return alert('Корзина пуста');
-
-        const idem = `ui:${Date.now()}`;
-        try {
-          const r = await fetch(api.order, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idem },
-            body: JSON.stringify({ customer, items }),
-          });
-          const text = await r.text();
-          if (!r.ok) throw new Error(`HTTP ${r.status}: ${text}`);
-          const order = JSON.parse(text);
-          showOrderResult(order, idem);
-          clearCart();
-        } catch (e) {
-          showError(`Не удалось оформить заказ: ${e}`);
-        }
+      const raw = document.getElementById('orderSearchId').value.trim();
+      const id = Number(raw);
+      if (!raw || !Number.isInteger(id) || id <= 0) {
+        return showError('Введите корректный номер заказа');
       }
+      await refreshOrder(id);
+    }
 
-      async function refreshOrder(id) {
-        try {
-          const r = await fetch(api.orderById(id));
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const order = await r.json();
-          showOrderResult(order);
-        } catch (e) {
-          showError('Не удалось получить заказ #' + id + ': ' + e);
-        }
+    async function refreshOrder(id) {
+      try {
+        const r = await authFetch(api.orderById(id));
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(detailOf(data, r.status));
+        showOrderResult(data);
+      } catch (e) {
+        showError(`Не удалось получить заказ #${id}: ${e.message}`);
       }
+    }
 
-      function showOrderResult(order, idem) {
-        const box = document.getElementById('orderResult');
-        box.classList.remove('is-hidden');
-        const saga = (order.saga || []).map(s => `<li class="saga-step">${escapeHtml(s)}</li>`).join('');
+    let lastOrder = null;
+
+    function showOrderResult(order, idem) {
+      lastOrder = order;
+      const box = document.getElementById('orderResult');
+      box.classList.remove('is-hidden');
+      const saga = (order.saga || []).map(s => `<li class="saga-step">${escapeHtml(s)}</li>`).join('');
+      const paymentButtons = order.payment_id
+        ? `<button class="button is-info is-light" onclick="checkPayment('${escapeHtml(order.payment_id)}')">Проверить платёж</button>
+           ${auth.isAdmin && order.payment_status === 'succeeded'
+             ? `<button class="button is-danger is-light" onclick="refundPayment('${escapeHtml(order.payment_id)}', ${order.id})">Вернуть деньги</button>`
+             : ''}`
+        : '';
+      box.innerHTML = `
+        <h2 class="subtitle">Заказ #${order.id} — статус: <strong>${escapeHtml(order.status)}</strong></h2>
+        <p>Покупатель: <strong>${escapeHtml(order.customer || '')}</strong></p>
+        <p>Сумма: <strong>${escapeHtml(String(order.total || ''))} ${escapeHtml(order.currency || '')}</strong></p>
+        <p>Оплата: ${escapeHtml(order.payment_status || 'none')}
+           ${order.provider_payment_id ? `(ID провайдера: ${escapeHtml(order.provider_payment_id)})` : ''}
+        </p>
+        ${order.payment_id ? `<p>ID платежа: <code>${escapeHtml(order.payment_id)}</code></p>` : ''}
+        ${order.refunded_at ? `<p>Возврат: <strong>${escapeHtml(order.refunded_at)}</strong></p>` : ''}
+        ${idem ? `<p>Idempotency-Key: <code>${escapeHtml(idem)}</code></p>` : ''}
+        <div class="mt-3">
+          <p class="has-text-weight-semibold">Сага:</p>
+          <ul class="mt-2">${saga || '<li class="saga-step">(пусто)</li>'}</ul>
+        </div>
+        <div class="buttons mt-3">
+          <button class="button is-light" onclick="refreshOrder(${order.id})">Обновить</button>
+          ${paymentButtons}
+        </div>
+        <div id="paymentResult" class="mt-3"></div>`;
+    }
+
+    async function checkPayment(paymentId) {
+      const box = document.getElementById('paymentResult');
+      if (!box) return;
+      box.innerHTML = '<progress class="progress is-small is-info" max="100">Загрузка…</progress>';
+      try {
+        const r = await authFetch(api.payment(paymentId));
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(detailOf(data, r.status));
+
         box.innerHTML = `
-          <h2 class="subtitle">Заказ #${order.id} — статус: <strong>${escapeHtml(order.status)}</strong></h2>
-          <p>Покупатель: <strong>${escapeHtml(order.customer || '')}</strong></p>
-          <p>Сумма: <strong>${escapeHtml(String(order.total || ''))} ${escapeHtml(order.currency || '')}</strong></p>
-          <p>Оплата: ${escapeHtml(order.payment_status || 'none')}
-             ${order.provider_payment_id ? `(ID провайдера: ${escapeHtml(order.provider_payment_id)})` : ''}
-          </p>
-          ${idem ? `<p>Idempotency-Key: <code>${idem}</code></p>` : ''}
-          <div class="mt-3">
-            <p class="has-text-weight-semibold">Сага:</p>
-            <ul class="mt-2">${saga || '<li class="saga-step">(пусто)</li>'}</ul>
-          </div>
-          <div class="buttons mt-3">
-            <button class="button is-light" onclick="refreshOrder(${order.id})">Обновить</button>
+          <div class="notification is-info is-light">
+            <p><strong>Платёж:</strong> <code>${escapeHtml(data.id)}</code></p>
+            <p><strong>Статус:</strong> ${escapeHtml(data.status)}</p>
+            <p><strong>Сумма:</strong> ${escapeHtml(String(data.amount))} ${escapeHtml(data.currency || '')}</p>
+            <p><strong>Провайдер:</strong> ${escapeHtml(data.provider || '')}
+               ${data.provider_payment_id ? `(${escapeHtml(data.provider_payment_id)})` : ''}</p>
+            <p><strong>Возврат:</strong> ${data.refunded_at ? escapeHtml(data.refunded_at) : 'нет'}</p>
+            ${data.provider_refund_id ? `<p><strong>ID возврата:</strong> <code>${escapeHtml(data.provider_refund_id)}</code></p>` : ''}
+            ${data.failure_reason ? `<p class="has-text-danger"><strong>Ошибка:</strong> ${escapeHtml(data.failure_reason)}</p>` : ''}
           </div>`;
+      } catch (e) {
+        box.innerHTML = `<p class="has-text-danger">Не удалось получить платёж: ${escapeHtml(e.message)}</p>`;
       }
+    }
 
-      function showError(msg) {
-        const box = document.getElementById('orderResult');
-        box.classList.remove('is-hidden');
-        box.innerHTML = `<p class="has-text-danger">${escapeHtml(msg)}</p>`;
+    async function refundPayment(paymentId, orderId) {
+      if (!auth.isAdmin) {
+        return showError('Возврат средств доступен только администратору');
       }
-    </script>
-  </body>
+      if (!confirm(`Вернуть деньги по платежу ${paymentId}?`)) return;
+
+      try {
+        const r = await authFetch(api.refund(paymentId), { method: 'POST' });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(detailOf(data, r.status));
+
+        // Обновляем карточку заказа локально, чтобы кнопка возврата исчезла.
+        if (lastOrder && lastOrder.payment_id === paymentId) {
+          lastOrder.payment_status = data.status;
+          lastOrder.refunded_at = data.refunded_at;
+          lastOrder.refund_id = data.provider_refund_id || null;
+          showOrderResult(lastOrder);
+        }
+        await checkPayment(paymentId);
+      } catch (e) {
+        const box = document.getElementById('paymentResult');
+        if (box) box.innerHTML = `<p class="has-text-danger">Не удалось сделать возврат: ${escapeHtml(e.message)}</p>`;
+        else showError(`Не удалось сделать возврат: ${e.message}`);
+      }
+    }
+
+    function showError(msg) {
+      const box = document.getElementById('orderResult');
+      box.classList.remove('is-hidden');
+      box.innerHTML = `<p class="has-text-danger">${escapeHtml(msg)}</p>`;
+    }
+  </script>
+</body>
 </html>

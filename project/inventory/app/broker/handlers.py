@@ -26,7 +26,7 @@ IDEM_KINDS = {
 
 
 async def on_inventory_event(message):
-    async with message.process():
+    async with message.process(requeue=True):
         rk = message.routing_key or ""
         try:
             body = json.loads(message.body.decode())
