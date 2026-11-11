@@ -32,6 +32,10 @@ services:
     ports:
       - "8000:8000"
     environment:
+      - SECRET_KEY=${SECRET_KEY:-dev-secret-change-me}
+      - ALGORITHM=${ALGORITHM:-HS256}
+      - AUTH_URL=${AUTH_URL:-http://auth:8006}
+      - AUTH_PREFIX=${AUTH_PREFIX:-/api/auth}
       - ORDERS_URL=http://orders:8001
       - CATALOG_URL=http://catalog:8002
       - INVENTORY_URL=http://inventory:8003
@@ -299,39 +303,130 @@ services:
       - ./payment:/payment
     networks:
       - catalog-net
-#
-##  notifications_db:
-##    image: postgres:15-alpine
-##    container_name: notification_db
-##    environment:
-##      - POSTGRES_USER=notification_user
-##      - POSTGRES_PASSWORD=notification_password
-##      - POSTGRES_DB=notification_production
-##    volumes:
-##      - notification_db_data:/var/lib/postgresql/data
-##    ports:
-##      - "5436:5432"
-#
-#  notification:
-#    build: ./notification
-#    container_name: notification
-#    ports:
-#      - "8005:8005"
-#    healthcheck:
-#      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8005/health')" ]
-#      interval: 10s
-#      timeout: 5s
-#      retries: 3
-##    depends_on:
-##      - payment_db
-#
-##
+
+  auth_db:
+    image: postgres:15-alpine
+    container_name: auth_db
+    environment:
+      - POSTGRES_USER=auth_user
+      - POSTGRES_PASSWORD=auth_password
+      - POSTGRES_DB=auth_production
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+    ports:
+      - "5437:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auth_user -d auth_production" ]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - catalog-net
+
+  auth_migrations:
+    build:
+      context: ./auth
+      dockerfile: Dockerfile
+    container_name: shop-auth-migrations
+    command: alembic upgrade head
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://auth_user:auth_password@auth_db:5432/auth_production
+    depends_on:
+      auth_db:
+        condition: service_healthy
+    networks:
+      - catalog-net
+
+  auth:
+    build: ./auth
+    container_name: auth
+    ports:
+      - "8006:8006"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://auth_user:auth_password@auth_db:5432/auth_production
+      - SECRET_KEY=${SECRET_KEY:-dev-secret-change-me}
+      - ALGORITHM=${ALGORITHM:-HS256}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8006/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      auth_db:
+        condition: service_healthy
+      auth_migrations:
+        condition: service_completed_successfully
+    volumes:
+      - ./auth:/auth
+    networks:
+      - catalog-net
+
+
+
+  notifications_db:
+    image: postgres:15-alpine
+    container_name: notification_db
+    environment:
+      - POSTGRES_USER=notification_user
+      - POSTGRES_PASSWORD=notification_password
+      - POSTGRES_DB=notification_production
+    volumes:
+      - notification_db_data:/var/lib/postgresql/data
+    ports:
+      - "5436:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U notification_user -d notification_production" ]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - catalog-net
+
+  notification_migrations:
+    build:
+      context: ./notification
+      dockerfile: Dockerfile
+    container_name: shop-notification-migrations
+    command: alembic upgrade head
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://notification_user:notification_password@notification_db:5432/notification_production
+    depends_on:
+      notifications_db:
+        condition: service_healthy
+    networks:
+      - catalog-net
+
+
+  notification:
+    build: ./notification
+    container_name: notification
+    restart: unless-stopped
+    environment:
+      - TELEGRAM_BOT_TOKEN=9240571263:AAE3jMtHt8bt2tMZ_07Z9PwoEH1O34Ga8Sc
+      - DATABASE_URL=postgresql+asyncpg://notification_user:notification_password@notification_db:5432/notification_production
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - EXCHANGE_NAME=shop
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      notifications_db:
+          condition: service_healthy
+      notification_migrations:
+        condition: service_completed_successfully
+    networks:
+      - catalog-net
+
+
 volumes:
   catalog_db_data:
   rabbitmq-data:
   orders_db_data:
   inventory_db_data:
   payment_db_data:
+  auth_db_data:
+  notification_db_data:
 networks:
   catalog-net:
     driver: bridge

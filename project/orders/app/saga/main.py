@@ -79,13 +79,15 @@ async def checkout_broker(session:AsyncSession, order:Order, idempotency_key: st
             order_item.price = Decimal(str(item["price"]))
 
         order.status = "reserved"
-        order.saga = order.saga + [f"2. RESERVE ok via broker: reservation {stock.get('reservation_id')}, total={stock.get('total')} (stock.reserved)"]
+        order.saga = order.saga + [f"2. RESERVE user_id, {order.user_id} ok via broker: reservation {stock.get('reservation_id')}, total={stock.get('total')} (stock.reserved)"]
         order.reservation_id = stock.get("reservation_id")
         order.total = Decimal(str(stock["total"]))
         await session.commit()
     payment_key = f"{idem}:payment"
     try:
-        pay = await _publish_and_wait("payment.process", payload={"order_id": order.id,
+        pay = await _publish_and_wait("payment.process", payload={"user_id": order.user_id,
+                                                                "tg_chat_id": order.tg_chat_id,
+                                                                "order_id": order.id,
                                                                 "idempotency_key": payment_key,
                                                                 "amount":str(order.total),
                                                                 "currency":order.currency,
@@ -112,12 +114,12 @@ async def checkout_broker(session:AsyncSession, order:Order, idempotency_key: st
         await session.commit()
         timed_out= False
         try:
-            fin = await _publish_and_wait("order.cancelled", payload={"order_id": order.id,"reservation_id": order.reservation_id, "idempotency_key": idem}, order_id=order.id, stage="final")
+            fin = await _publish_and_wait("order.cancelled", payload={"order_id": order.id,"user_id":order.user_id, "tg_chat_id":order.tg_chat_id,"reservation_id": order.reservation_id, "idempotency_key": idem}, order_id=order.id, stage="final")
             if fin.get("routing_key") == "stock.cancelled":
                 order.status = "cancelled"
                 order.saga = order.saga + [f"4. COMPENSATION ok vis broker: reservation, {order.reservation_id}, cancelled, stock restored"]
             else:
-                order.status = "cancelled_fialed"
+                order.status = "cancelled_failed"
                 order.saga = order.saga + [f"4. Compensation failed via broker {fin}"]
 
         except asyncio.TimeoutError:
@@ -158,4 +160,5 @@ async def checkout_broker(session:AsyncSession, order:Order, idempotency_key: st
     order.status = "completed"
     order.saga = order.saga + [f"4. CONFIRM ok via broker: reservation {order.reservation_id} confirmed -> order CONFIRMED (stock.confirmed)"]
     await session.commit()
+    await publish(routing_key="order.completed", payload={"order_id": order.id, "user_id":order.user_id, "tg_chat_id":order.tg_chat_id})
     return OrderOut.model_validate(order)

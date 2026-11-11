@@ -47,7 +47,7 @@ async def _apply_stock_changes(items: list[dict]) -> None:
 
 
 async def on_catalog_inventory(message):
-    async with message.process():
+    async with message.process(requeue=True):
         rk = message.routing_key or ""
         try:
             data = json.loads(message.body)

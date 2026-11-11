@@ -24,6 +24,8 @@ class GatewayRejectedError(GatewayError):
 
 @dataclass(slots=True)
 class ChargeRequest:
+    user_id: uuid.UUID
+    tg_chat_id: str|None
     payment_id: uuid.UUID
     amount: Decimal
     currency: str

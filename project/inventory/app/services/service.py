@@ -3,6 +3,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+
 from app.exceptions import CannotCancel, CannotConfirm, InsufficientStock, ProductNotFound
 from app.models.inventory import Inventory, Reservation, ReservationItems
 

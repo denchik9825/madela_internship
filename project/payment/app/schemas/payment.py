@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -6,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PaymentCreate(BaseModel):
+    user_id: uuid.UUID = Field(...)
+    tg_chat_id: str|None = Field(...)
     order_id: int = Field(..., ge=1)
     customer: str = Field(..., min_length=1, max_length=150)
     amount: Decimal = Field(..., gt=0, max_digits=12, decimal_places=2)

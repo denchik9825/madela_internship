@@ -1,6 +1,7 @@
 import json
 import logging
 
+from app.models.payment import Payment
 from pydantic import ValidationError
 
 from app.broker.events import publish_payment_event, publish_rejected
@@ -17,7 +18,7 @@ PAYMENT_PROCESS = "payment.process"
 async def on_payment_event(message) -> None:
     # reject_on_redelivered: после повторной доставки сбойное сообщение
     # не крутится в очереди бесконечно.
-    async with message.process(requeue=True, reject_on_redelivered=True):
+    async with message.process(requeue=True):
         routing_key = message.routing_key or ""
         if routing_key != PAYMENT_PROCESS:
             # Очередь привязана только к payment.process; сюда попадать не должно.
@@ -44,6 +45,8 @@ async def on_payment_event(message) -> None:
         if not isinstance(idempotency_key, str) or not idempotency_key.strip():
             await publish_rejected(
                 order_id,
+                body.get("user_id"),
+                body.get("tg_chat_id"),
                 "invalid payment request: idempotency_key is required",
                 body.get("amount"),
                 body.get("currency"),
@@ -59,6 +62,8 @@ async def on_payment_event(message) -> None:
             )
             await publish_rejected(
                 order_id,
+                body["user_id"],
+                body["tg_chat_id"],
                 f"invalid payment request: {reason}",
                 body.get("amount"),
                 body.get("currency"),
@@ -73,7 +78,7 @@ async def on_payment_event(message) -> None:
                 await publish_payment_event(payment)
         except IdempotencyConflictError as exc:
             await publish_rejected(
-                order_id, str(exc), payload.amount, payload.currency
+                order_id,payload.user_id, payload.tg_chat_id, str(exc), payload.amount, payload.currency
             )
         except Exception:
             # Транзиентная ошибка: сообщение вернётся в очередь и повторится.
