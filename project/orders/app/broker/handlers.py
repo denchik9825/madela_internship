@@ -51,6 +51,8 @@ async def on_stock_event(message):
             _resolve(order_id,"stock", {"routing_key":rk, **evt})
         elif rk in ("payment.succeeded", "payment.failed"):
             _resolve(order_id,"payment", {"routing_key":rk, **evt})
+        elif rk in ("payment.refunded", "payment.refund_failed"):
+            _resolve(order_id, "refund", {"routing_key": rk, **evt})
         elif rk in ("stock.confirmed", "stock.confirm_failed", "stock.cancelled", "stock.cancel_failed"):
             _resolve(order_id,"final", {"routing_key":rk, **evt})
         else:

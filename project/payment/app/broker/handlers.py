@@ -1,18 +1,35 @@
 import json
 import logging
+import uuid
 
+from app.gateway.base import (
+    GatewayDeclinedError,
+    GatewayError,
+    GatewayRejectedError,
+    GatewayUnavailableError,
+)
 from app.models.payment import Payment
 from pydantic import ValidationError
 
-from app.broker.events import publish_payment_event, publish_rejected
+from app.broker.events import (
+    publish_payment_event,
+    publish_refund_failed,
+    publish_rejected,
+)
 from app.database.main import async_session
 from app.gateway.factory import build_gateway
 from app.schemas.payment import PaymentCreate
-from app.services.payments import IdempotencyConflictError, PaymentService
+from app.services.payments import (
+    IdempotencyConflictError,
+    PaymentNotFoundError,
+    PaymentService,
+    PaymentStateError,
+)
 
 log = logging.getLogger("payment.broker.handlers")
 
 PAYMENT_PROCESS = "payment.process"
+PAYMENT_REFUND = "payment.refund"
 
 
 async def on_payment_event(message) -> None:
@@ -83,4 +100,78 @@ async def on_payment_event(message) -> None:
         except Exception:
             # Транзиентная ошибка: сообщение вернётся в очередь и повторится.
             log.exception("payment.process failed for order %s", order_id)
+            raise
+
+
+async def on_refund_event(message) -> None:
+    """Команда orders: вернуть деньги по payment_id."""
+    async with message.process(requeue=True):
+        routing_key = message.routing_key or ""
+        if routing_key != PAYMENT_REFUND:
+            log.warning("unexpected routing key %s, message dropped", routing_key)
+            return
+
+        try:
+            body = json.loads(message.body.decode())
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            log.warning("bad JSON in %s, message dropped", PAYMENT_REFUND)
+            return
+
+        if not isinstance(body, dict):
+            log.warning("non-object body in %s, message dropped", PAYMENT_REFUND)
+            return
+
+        order_id = body.get("order_id")
+        if not isinstance(order_id, int) or order_id < 1:
+            log.warning("no valid order_id in %s: %r", PAYMENT_REFUND, body)
+            return
+
+        raw_payment_id = body.get("payment_id")
+        try:
+            payment_id = uuid.UUID(str(raw_payment_id))
+        except (TypeError, ValueError, AttributeError):
+            await publish_refund_failed(
+                order_id=order_id,
+                reason=f"invalid payment_id: {raw_payment_id!r}",
+            )
+            return
+
+        try:
+            async with async_session() as session:
+                service = PaymentService(session, build_gateway())
+                payment, _changed = await service.refund(payment_id)
+
+                # Публикуем и при changed=False: orders мог не получить
+                # прошлое payment.refunded и продолжает ждать.
+                await publish_payment_event(payment)
+        except (
+            PaymentNotFoundError,
+            PaymentStateError,
+            GatewayDeclinedError,
+            GatewayRejectedError,
+        ) as exc:
+            log.warning(
+                "refund rejected for order %s payment %s: %s",
+                order_id, payment_id, exc,
+            )
+            await publish_refund_failed(
+                order_id=order_id,
+                payment_id=payment_id,
+                reason=str(exc),
+            )
+        except GatewayUnavailableError:
+            # Транзиентная ошибка шлюза: возвращаем сообщение в очередь.
+            log.exception("refund temporarily unavailable for order %s", order_id)
+            raise
+        except GatewayError as exc:
+            log.exception(
+                "refund failed for order %s payment %s", order_id, payment_id
+            )
+            await publish_refund_failed(
+                order_id=order_id,
+                payment_id=payment_id,
+                reason=str(exc),
+            )
+        except Exception:
+            log.exception("payment.refund failed for order %s", order_id)
             raise

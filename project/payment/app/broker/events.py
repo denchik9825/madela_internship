@@ -61,6 +61,29 @@ async def publish_payment_event(payment: Payment) -> None:
     )
 
 
+async def publish_refund_failed(
+    order_id: int,
+    reason: str,
+    payment_id: uuid.UUID | str | None = None,
+) -> None:
+    """Ответ на payment.refund: вернуть деньги не удалось.
+
+    Статус платежа остаётся succeeded, поэтому это отдельное событие,
+    а не payment.failed.
+    """
+    payload = {
+        "order_id": order_id,
+        "payment_id": str(payment_id) if payment_id else None,
+        "status": "refund_failed",
+        "failure_reason": reason[:500],
+    }
+    await publish("payment.refund_failed", payload)
+    log.warning(
+        "published payment.refund_failed for order=%s payment=%s: %s",
+        order_id, payment_id, reason,
+    )
+
+
 async def publish_rejected(
     order_id: int,
     user_id: uuid.UUID|None,

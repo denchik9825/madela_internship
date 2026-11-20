@@ -1,13 +1,11 @@
 import logging
 import asyncio
-import time
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
 from app.schemas.main import OrderOut
 from fastapi import HTTPException
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.broker.handlers import _discard, _register, _wait_for
@@ -16,6 +14,96 @@ from app.models.orders import Order
 
 log= logging.getLogger("Saga-log")
 WAIT_TIMEOUT = 30
+
+
+def _parse_dt(value: str | None) -> datetime:
+    if not value:
+        return datetime.now(timezone.utc)
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return datetime.now(timezone.utc)
+
+
+async def refund_via_broker(
+    session: AsyncSession,
+    order: Order,
+    idempotency_key: str | None = None,
+    reason: str = "order cancelled",
+) -> bool:
+    if order.payment_id is None:
+        order.status = "cancelled_failed"
+        order.payment_error = "refund failed: order has no payment_id"
+        order.saga = order.saga + ["REFUND failed: order has no payment_id"]
+        await session.commit()
+        return False
+
+    base_key = idempotency_key or f"order:{order.id}"
+    try:
+        res = await _publish_and_wait(
+            "payment.refund",
+            {
+                "order_id": order.id,
+                "payment_id": str(order.payment_id),
+                "idempotency_key": f"{base_key}:refund",
+                "reason": reason[:500],
+            },
+            order.id,
+            "refund",
+        )
+    except asyncio.TimeoutError:
+        order.status = "cancelled_failed"
+        order.payment_error = "refund timeout: payment service did not respond"
+        order.saga = order.saga + [
+            f"REFUND timeout: no payment.refunded in {WAIT_TIMEOUT}s "
+            "(manual intervention needed)"
+        ]
+        await session.commit()
+        return False
+
+    if res.get("routing_key") != "payment.refunded":
+        failure = res.get("failure_reason") or "payment refund failed"
+        order.status = "cancelled_failed"
+        order.payment_error = f"refund failed: {failure}"[:500]
+        order.saga = order.saga + [f"REFUND failed via broker: {failure}"]
+        await session.commit()
+        return False
+
+    order.payment_status = "refunded"
+    order.refund_id = res.get("provider_refund_id")
+    order.refunded_at = _parse_dt(res.get("refunded_at"))
+    order.saga = order.saga + [f"REFUND ok via broker: {order.refund_id}"]
+    await session.commit()
+    return True
+
+
+async def compensate_order(session:AsyncSession, order:Order, idempotency_key: str | None = None):
+    try:
+        fin = await _publish_and_wait("order.cancelled", payload={
+            'order_id': order.id,
+            "user_id": order.user_id,
+            "tg_chat_id": order.tg_chat_id,
+            "reservation_id":order.reservation_id,
+            "idempotency_key":idempotency_key
+        },
+        order_id=order.id,
+        stage="final",)
+    except asyncio.TimeoutError:
+        order.status = "cancelled_failed"
+        order.saga = order.saga + [f"4. COMPENSATION sent no stock.cancelled in {WAIT_TIMEOUT}s "
+            "(manual intervention needed)"]
+        await session.commit()
+        raise HTTPException(504, f"compensation timed out")
+    if fin.get("routing_key") == "stock.cancelled":
+        order.status = "cancelled"
+        order.saga = order.saga + [f"4. COMPENSATION ok via broker: reservation {order.reservation_id} "
+            "cancelled, stock restored"]
+        await session.commit()
+        return True
+    order.status = "cancelled_failed"
+    order.saga = order.saga + [f"4. Compensation failed via broker: {fin}"]
+    await session.commit()
+    return False
 
 async def _publish_and_wait(routing_key: str, payload: dict, order_id: int, stage: str) -> dict:
     """Регистрирует waiter до публикации, чтобы быстрый ответ не потерялся."""
@@ -32,7 +120,6 @@ async def _publish_and_wait(routing_key: str, payload: dict, order_id: int, stag
         _discard(order_id, stage, fut)
 
 async def checkout_broker(session:AsyncSession, order:Order, idempotency_key: str | None = None)->Order:
-    # один ключ на заказ; inventory сам разведёт его по reserve/cancel/confirm
     idem = idempotency_key or f"order:{order.id}"
     try:
         stock = await _publish_and_wait(
@@ -112,22 +199,7 @@ async def checkout_broker(session:AsyncSession, order:Order, idempotency_key: st
         order.provider_payment_id = pay.get("provider_payment_id") or None
         order.saga = order.saga + [f"3. PAYMENT FAILED: {reason} -> publish order.cancled"]
         await session.commit()
-        timed_out= False
-        try:
-            fin = await _publish_and_wait("order.cancelled", payload={"order_id": order.id,"user_id":order.user_id, "tg_chat_id":order.tg_chat_id,"reservation_id": order.reservation_id, "idempotency_key": idem}, order_id=order.id, stage="final")
-            if fin.get("routing_key") == "stock.cancelled":
-                order.status = "cancelled"
-                order.saga = order.saga + [f"4. COMPENSATION ok vis broker: reservation, {order.reservation_id}, cancelled, stock restored"]
-            else:
-                order.status = "cancelled_failed"
-                order.saga = order.saga + [f"4. Compensation failed via broker {fin}"]
-
-        except asyncio.TimeoutError:
-            order.saga = order.saga + [f"4. COMPENSTION sent no stock.cancelled in {WAIT_TIMEOUT}s (assumed cancelled)"]
-            timed_out = True
-        await session.commit()
-        if timed_out:
-            raise HTTPException(504, "compensation timed out")
+        await compensate_order(session, order, idem)
         raise HTTPException(402, detail={"error": "payment failed","reason": reason, "order_id":order.id})
     #Успешная оплата
     order.payment_id = (uuid.UUID(pay["payment_id"]) if pay.get("payment_id") else None)
@@ -152,11 +224,59 @@ async def checkout_broker(session:AsyncSession, order:Order, idempotency_key: st
         order.saga = order.saga + [f"4. CONFIRM timeout: no stock.confirmed in {WAIT_TIMEOUT}s (manual intervention needed)"]
         await session.commit()
         raise HTTPException(504, "confirm timeout: catalog did not respond via broker")
-    if fin_res.get("routing_key") != "stock.confirmed":
-        order.status = "failed"
-        order.saga = order.saga + [f"4. CONFIRM failed via broker: {fin_res} (manual intervention needed)"]
+    confirm_key = fin_res.get("routing_key")
+
+    if confirm_key == "stock.confirm_failed":
+        reason = fin_res.get("reason") or "stock confirm failed"
+        order.status = "compensating"
+        order.payment_error = f"confirm failed: {reason}"[:500]
+        order.saga = order.saga + [
+            f"4. CONFIRM failed via broker: {reason} "
+            "-> auto compensation via payment.refund"
+        ]
         await session.commit()
-        raise HTTPException(500, f"confirm failed via broker: {fin_res}")
+
+        refunded = await refund_via_broker(
+            session, order, idem, reason=f"stock confirm failed: {reason}"
+        )
+        if not refunded:
+            raise HTTPException(502, detail={
+                "error": "order confirm failed; refund failed",
+                "order_id": order.id,
+                "order_status": order.status,
+                "payment_status": order.payment_status,
+                "payment_error": order.payment_error,
+            })
+
+        released = await compensate_order(session, order, idem)
+        if not released:
+            raise HTTPException(502, detail={
+                "error": "refund done, reservation not released",
+                "order_id": order.id,
+                "order_status": order.status,
+                "payment_status": order.payment_status,
+            })
+
+        raise HTTPException(502, detail={
+            "error": "order confirm failed; payment refunded, reservation released/returned",
+            "order_id": order.id,
+            "order_status": order.status,
+            "payment_status": order.payment_status,
+            "reason": reason,
+        })
+
+    if confirm_key != "stock.confirmed":
+        order.status = "failed"
+        order.saga = order.saga + [
+            f"4. CONFIRM unexpected event: {fin_res} "
+            "(manual intervention needed)"
+        ]
+        await session.commit()
+        raise HTTPException(502, detail={
+            "error": "unexpected confirm event",
+            "order_id": order.id,
+        })
+
     order.status = "completed"
     order.saga = order.saga + [f"4. CONFIRM ok via broker: reservation {order.reservation_id} confirmed -> order CONFIRMED (stock.confirmed)"]
     await session.commit()

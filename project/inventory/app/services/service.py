@@ -97,7 +97,9 @@ async def reservation_cancel(payload: dict, session: AsyncSession):
         raise CannotCancel(order_id=payload.get("order_id"),
                            reason="Inventory reservation without reservation_id")
     reservation = await session.scalar(
-        select(Reservation).where(Reservation.id == reservation_id)
+        select(Reservation)
+        .where(Reservation.id == reservation_id)
+        .with_for_update()
     )
     if reservation is None:
         raise CannotCancel(order_id=payload.get("order_id"),
@@ -105,11 +107,15 @@ async def reservation_cancel(payload: dict, session: AsyncSession):
     result = {"reservation_id": reservation.id, "order_id": reservation.order_id,
               "status": reservation.status}
 
-    if reservation.status == "released":
+    if reservation.status in ("released", "returned"):
         return result, {"items": []}
-    if reservation.status == "committed":
+    if reservation.status not in ("reserved", "committed"):
         raise CannotCancel(order_id=payload.get("order_id"),
-                           reason="reservation already committed")
+                           reason=f"unexpected reservation status {reservation.status}")
+
+    # committed означает, что товар уже списан после оплаты:
+    # отмена такого заказа — это возврат товара на склад, а не снятие резерва.
+    was_committed = reservation.status == "committed"
 
     stock_changes: dict[int, int] = {}
     for item in reservation.order_items:
@@ -123,7 +129,7 @@ async def reservation_cancel(payload: dict, session: AsyncSession):
         inventory.stock += item.qty
         stock_changes[inventory.product_id] = inventory.stock
 
-    reservation.status = "released"
+    reservation.status = "returned" if was_committed else "released"
     reservation.total = Decimal("0")
     await session.flush()
 

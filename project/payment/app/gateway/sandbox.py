@@ -1,37 +1,52 @@
+import random
 from decimal import Decimal
 
 from app.gateway.base import (
     ChargeRequest,
     ChargeResult,
     GatewayRejectedError,
+    GatewayUnavailableError,
     RefundResult,
 )
 
 
 class SandboxGateway:
-    """Детерминированная эмуляция шлюза для тестов и локальной разработки.
+    """Эмуляция шлюза для тестов и локальной разработки.
 
-    Правила:
-      * customer == "fail" или payment_method == "fail" -> отказ;
-      * payment_method == "pending" -> платёж требует подтверждения (redirect);
-      * amount > limit -> превышен лимит;
-      * иначе -> успех.
+    Детерминированное правило:
+      * payment_method == "pending" -> платёж требует подтверждения (redirect).
+
+    Для остальных платежей имитируются случайные сбои:
+      * network_error_rate  — сетевые ошибки шлюза;
+      * payment_error_rate  — отказы оплаты.
+    По умолчанию 5% и 10% соответственно.
     """
 
     name = "sandbox"
 
-    def __init__(self, limit: Decimal = Decimal("3000")) -> None:
-        self.limit = limit
+    def __init__(
+        self,
+        network_error_rate: float = 0.05,
+        payment_error_rate: float = 0.10,
+        rng: random.Random | None = None,
+    ) -> None:
+        for name, value in (
+            ("network_error_rate", network_error_rate),
+            ("payment_error_rate", payment_error_rate),
+        ):
+            if not 0.0 <= value <= 1.0:
+                raise ValueError(f"{name} must be between 0 and 1")
+        if network_error_rate + payment_error_rate > 1.0:
+            raise ValueError(
+                "network_error_rate + payment_error_rate must not exceed 1"
+            )
+
+        self.network_error_rate = network_error_rate
+        self.payment_error_rate = payment_error_rate
+        self._rng = rng or random.Random()
 
     async def charge(self, request: ChargeRequest) -> ChargeResult:
         provider_payment_id = f"sbx-{request.payment_id}"
-
-        if request.customer.strip().lower() == "fail" or request.payment_method == "fail":
-            return ChargeResult(
-                status="failed",
-                provider_payment_id=provider_payment_id,
-                failure_reason="card declined (sandbox: customer/payment_method=fail)",
-            )
 
         if request.payment_method == "pending":
             return ChargeResult(
@@ -41,13 +56,16 @@ class SandboxGateway:
                 or f"https://sandbox.local/pay/{request.payment_id}",
             )
 
-        if request.amount > self.limit:
+        roll = self._rng.random()
+        if roll < self.network_error_rate:
+            raise GatewayUnavailableError(
+                "sandbox: simulated network error"
+            )
+        if roll < self.network_error_rate + self.payment_error_rate:
             return ChargeResult(
                 status="failed",
                 provider_payment_id=provider_payment_id,
-                failure_reason=(
-                    f"payment limit exceeded: {request.amount} > {self.limit} (sandbox)"
-                ),
+                failure_reason="card declined (sandbox: simulated payment error)",
             )
 
         return ChargeResult(status="succeeded", provider_payment_id=provider_payment_id)

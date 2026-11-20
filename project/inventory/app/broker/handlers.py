@@ -41,7 +41,6 @@ async def on_inventory_event(message):
             state, cached = await begin(kind, idem_key)
 
             if state == "replay":
-                # уже выполняли — публикуем сохранённый ответ, БД не трогаем
                 if cached and cached.get("routing_key"):
                     await publish(
                         routing_key=cached["routing_key"],
@@ -50,7 +49,6 @@ async def on_inventory_event(message):
                 return
 
             if state == "busy":
-                # дубль пришёл, пока первый ещё работает — ответит первый
                 log.warning("Дубль %s по ключу %s ещё выполняется", rk, idem_key)
                 return
 
@@ -96,7 +94,7 @@ async def on_inventory_event(message):
                                                     "qty": item.qty} for item in existing.order_items]})
                         return
 
-                    if existing and existing.status in ("released", "committed"):
+                    if existing and existing.status in ("released", "committed", "returned"):
                         log.warning(
                             "order.created: заказ %s уже имеет резерв %s в статусе %s",
                             order_id, existing.id, existing.status,
@@ -118,15 +116,11 @@ async def on_inventory_event(message):
                 elif rk == "order.cancelled":
                     order_id = body.get("order_id")
                     existing = await get_reservation_by_order_id(order_id, session)
-                    if existing and existing.status == "released":
+                    if existing and existing.status in ("released", "returned"):
                         await emit(routing_key="stock.cancelled", payload={"order_id":existing.order_id, "reservation_id": existing.id})
                         return
-                    if existing and existing.status == "committed":
-                        await emit(
-                            routing_key="stock.cancel_failed",
-                            payload={"order_id": order_id, "reason": "reservation already committed"},
-                        )
-                        return
+                    if existing is not None:
+                        body["reservation_id"] = existing.id
 
                     try:
                         res, stock_changes = await reservation_cancel(body, session)
@@ -142,10 +136,10 @@ async def on_inventory_event(message):
                     if existing and existing.status == "committed":
                         await emit(routing_key="stock.confirmed", payload={"order_id": order_id, "reservation_id": existing.id})
                         return
-                    if existing and existing.status == "released":
+                    if existing and existing.status in ("released", "returned"):
                         await emit(
                             routing_key="stock.confirm_failed",
-                            payload={"order_id": order_id, "reason": "reservation already released"},
+                            payload={"order_id": order_id, "reason": f"reservation already {existing.status}"},
                         )
                         return
 
