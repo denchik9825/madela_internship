@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: praktika7-api
+  labels:
+    app: praktika7-api
+spec:
+  type: ClusterIP
+  selector:
+    app: praktika7-api
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http

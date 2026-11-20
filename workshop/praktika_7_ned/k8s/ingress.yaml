@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: praktika7-api
+  labels:
+    app: praktika7-api
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: praktika7.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: praktika7-api
+                port:
+                  name: http
