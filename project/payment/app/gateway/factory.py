@@ -8,7 +8,10 @@ def build_gateway(provider: str | None = None) -> PaymentGateway:
     name = (provider or settings.provider).strip().lower()
 
     if name == "sandbox":
-        return SandboxGateway(limit=settings.sandbox_limit)
+        return SandboxGateway(
+            network_error_rate=settings.sandbox_network_error_rate,
+            payment_error_rate=settings.sandbox_payment_error_rate,
+        )
 
     if name == "stripe":
         return StripeGateway(

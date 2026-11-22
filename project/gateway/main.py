@@ -41,8 +41,9 @@ async def rate_limit(request: Request, call_next):
     minute = int(now // 60)
     ip = _client_ip(request)
     key = (ip, path, minute)
+
+    global _last_minute
     with _rate_lock:
-        global _last_minute
         if minute != _last_minute:
             for k in [k for k in _rate_store.keys() if k[2] != minute]:
                 _rate_store.pop(k, None)
@@ -50,25 +51,26 @@ async def rate_limit(request: Request, call_next):
         cnt = _rate_store.get(key, 0) + 1
         _rate_store[key] = cnt
 
-        if cnt > RATE_LIMIT_PER_MINUTE:
-            retry_after = int(60 - (now % 60))
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "Too Many Requests. Try again later."},
-                headers={
-                    "Retry-After": str(retry_after),
-                    "X-RateLimit-Limit": str(RATE_LIMIT_PER_MINUTE),
-                    "X-RateLimit-Remaining": "0",
-                    "X-RateLimit-Reset": str(retry_after),
-                },
-            )
+    retry_after = int(60 - (now % 60))
 
-        resp = await call_next(request)
-        remaining = max(RATE_LIMIT_PER_MINUTE - cnt, 0)
-        resp.headers["X-RateLimit-Limit"] = str(RATE_LIMIT_PER_MINUTE)
-        resp.headers["X-RateLimit-Remaining"] = str(remaining)
-        resp.headers["X-RateLimit-Reset"] = str(int(60 - (now % 60)))
-        return resp
+    if cnt > RATE_LIMIT_PER_MINUTE:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Too Many Requests. Try again later."},
+            headers={
+                "Retry-After": str(retry_after),
+                "X-RateLimit-Limit": str(RATE_LIMIT_PER_MINUTE),
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(retry_after),
+            },
+        )
+
+    resp = await call_next(request)
+    remaining = max(RATE_LIMIT_PER_MINUTE - cnt, 0)
+    resp.headers["X-RateLimit-Limit"] = str(RATE_LIMIT_PER_MINUTE)
+    resp.headers["X-RateLimit-Remaining"] = str(remaining)
+    resp.headers["X-RateLimit-Reset"] = str(retry_after)
+    return resp
 
 
 

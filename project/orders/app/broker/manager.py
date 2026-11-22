@@ -21,6 +21,8 @@ async def broker_start() -> None:
         await queue.bind(state.broker_exchange, routing_key="stock.*")
         await queue.bind(state.broker_exchange, routing_key="payment.succeeded")
         await queue.bind(state.broker_exchange, routing_key="payment.failed")
+        await queue.bind(state.broker_exchange, routing_key="payment.refunded")
+        await queue.bind(state.broker_exchange, routing_key="payment.refund_failed")
         await queue.consume(on_stock_event)
 
         state.broker_ready = True

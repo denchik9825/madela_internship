@@ -40,7 +40,6 @@ services:
       - CATALOG_URL=http://catalog:8002
       - INVENTORY_URL=http://inventory:8003
       - PAYMENT_URL=http://payment:8004
-      - NOTIFICATION_URL=http://notification:8005
     depends_on:
       orders:
         condition: service_healthy
@@ -50,7 +49,6 @@ services:
         condition: service_healthy
       payment:
         condition: service_healthy
-#      - notification
     volumes:
       - ./gateway:/app
     networks:
@@ -286,7 +284,8 @@ services:
       - PAYMENT_GATEWAY_SECRET=
       - PAYMENT_GATEWAY_TIMEOUT=10
       - PAYMENT_RETRY_ATTEMPTS=3
-      - PAYMENT_SANDBOX_LIMIT=3000
+      - PAYMENT_SANDBOX_NETWORK_ERROR_RATE=0.05
+      - PAYMENT_SANDBOX_PAYMENT_ERROR_RATE=0.10
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8004/health')"]
       interval: 10s

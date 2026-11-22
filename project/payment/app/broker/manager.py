@@ -2,12 +2,14 @@ import logging
 
 from app.broker import state
 from app.broker.connection import RabbitMQConn
-from app.broker.handlers import on_payment_event
+from app.broker.handlers import on_payment_event, on_refund_event
 
 log = logging.getLogger("payment.broker.manager")
 
 QUEUE_NAME = "payment.process-events"
+REFUND_QUEUE_NAME = "payment.refund-events"
 BINDING_KEY = "payment.process"
+REFUND_BINDING_KEY = "payment.refund"
 
 
 async def broker_start() -> None:
@@ -24,11 +26,21 @@ async def broker_start() -> None:
         await queue.bind(state.broker_exchange, routing_key=BINDING_KEY)
         await queue.consume(on_payment_event)
 
+        refund_queue = await state.broker_channel.declare_queue(
+            REFUND_QUEUE_NAME, durable=True
+        )
+        await refund_queue.bind(
+            state.broker_exchange, routing_key=REFUND_BINDING_KEY
+        )
+        await refund_queue.consume(on_refund_event)
+
         state.broker_ready = True
         log.info(
-            "Payment broker ready, queue=%s key=%s exchange=%s",
+            "Payment broker ready, queues=%s,%s keys=%s,%s exchange=%s",
             QUEUE_NAME,
+            REFUND_QUEUE_NAME,
             BINDING_KEY,
+            REFUND_BINDING_KEY,
             state.broker_exchange.name,
         )
     except Exception:

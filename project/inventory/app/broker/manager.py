@@ -14,7 +14,12 @@ async def broker_start():
         await state.broker_channel.set_qos(prefetch_count=20)
         state.broker_exchange = await conn.declare_exchange(state.broker_channel)
         queue = await state.broker_channel.declare_queue("inventory.stock-events", durable=True)
-        await queue.bind(exchange=state.broker_exchange, routing_key="order.*")
+        try:
+            await queue.unbind(exchange=state.broker_exchange, routing_key="order.*")
+        except Exception:
+            log.exception("Could not unbind order.* from inventory queue")
+        for routing_key in ("order.created", "order.cancelled", "order.confirmed"):
+            await queue.bind(exchange=state.broker_exchange, routing_key=routing_key)
         await queue.bind(exchange=state.broker_exchange, routing_key="catalog.*")
         await queue.consume(on_inventory_event)
         state.broker_ready = True
