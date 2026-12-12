@@ -401,7 +401,6 @@ services:
     container_name: notification
     restart: unless-stopped
     environment:
-      - TELEGRAM_BOT_TOKEN=9240571263:AAE3jMtHt8bt2tMZ_07Z9PwoEH1O34Ga8Sc
       - DATABASE_URL=postgresql+asyncpg://notification_user:notification_password@notification_db:5432/notification_production
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - EXCHANGE_NAME=shop
